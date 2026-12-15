@@ -1,0 +1,28 @@
+[project]
+name = "pelletlink"
+version = "0.1.0"
+description = "Unofficial wireless room-sensor bridge for Harman pellet stoves (IEEE 802.15.4 to Home Assistant). Not affiliated with Harman."
+license = "MIT"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+bridge = ["paho-mqtt>=2.0"]
+plot = ["matplotlib>=3.7"]
+
+[project.scripts]
+harmanrf = "harmanrf.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["harmanrf"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

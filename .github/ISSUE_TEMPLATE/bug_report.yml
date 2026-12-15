@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in the firmware, tools or docs doesn't work as described.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy:** replace real PAN IDs, Sensor IDs, EUI-64 addresses, Wi-Fi names, broker addresses and passwords before posting logs.
+
+        **Safety:** if the stove behaved unsafely, turn off the bridge's Transmit switch and restore the original sensor first.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Bridge firmware (firmware/bridge)
+        - Sniffer firmware (firmware/sniffer)
+        - Python tools / harmanrf CLI
+        - Home Assistant / MQTT
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Bridge firmware ("fw" in the boot line), ESP-IDF, board, Python, Home Assistant.
+      placeholder: harman_bridge 1.2, ESP-IDF 6.1.1, XIAO ESP32-C5, Python 3.12, HA 2026.12
+  - type: input
+    id: hardware
+    attributes:
+      label: Stove and sensor
+      placeholder: e.g. Accentra 52i TC, sensor 3-20-777556
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console or tool output (addresses replaced)
+      render: text
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmations
+      options:
+        - label: I removed or replaced my real addresses, Sensor ID, network names, IPs and credentials.
+          required: true

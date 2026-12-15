@@ -1,0 +1,47 @@
+# --- Private / installation-specific -------------------------------------
+# Your stove's own network addresses (see firmware/bridge/main/stove_ids.example.h)
+firmware/bridge/main/stove_ids.h
+# Local settings or credentials; never commit these
+.env
+.env.*
+config.json
+secrets.yaml
+
+# --- Radio captures (contain your devices' addresses and traffic) -----------
+captures/
+*.cs8
+*.cs8.json
+*.iq
+*.npy
+session_*.zip
+*.jsonl
+
+# --- ESP-IDF build output ---------------------------------------------------
+firmware/*/build/
+firmware/*/sdkconfig
+firmware/*/sdkconfig.old
+firmware/*/managed_components/
+# (dependencies.lock and sdkconfig.defaults ARE committed)
+
+# --- Python -----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# --- Logs, editors, OS ------------------------------------------------------
+*.log
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db

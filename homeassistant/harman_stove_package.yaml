@@ -1,0 +1,54 @@
+# Harman stove bridge: report the average of several room temperature sensors
+# to the stove via the XIAO ESP32-C5 bridge (MQTT harman_stove/report_temp/set).
+#
+# EXAMPLE: replace the entity IDs under "entities:" with your own temperature sensors.
+#
+# Install: copy to /config/harman_stove/package.yaml and add under
+#   homeassistant: packages:
+#     harman_stove: !include harman_stove/package.yaml
+# then restart Home Assistant (the group sensor needs a restart; automations alone could reload).
+
+sensor:
+  - platform: group
+    name: Stove room average temperature
+    unique_id: harman_stove_average_temperature
+    type: mean
+    # Unavailable/unknown sensors are left out of the average instead of making it unavailable.
+    ignore_non_numeric: true
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    entities:
+      - sensor.living_room_temperature
+      - sensor.bedroom_temperature
+      - sensor.office_temperature
+      - sensor.kitchen_temperature
+
+automation:
+  - id: harman_stove_send_average_temperature
+    alias: Harman stove - send average room temperature
+    description: >
+      Publishes the average room temperature to the stove bridge on
+      every change and at least every 5 minutes, so the bridge never treats the value
+      as stale (it falls back to its fallback temperature after the hold time, 30 min).
+      Publishes nothing if every sensor is unavailable.
+    mode: queued
+    max: 3
+    triggers:
+      - trigger: state
+        entity_id: sensor.stove_room_average_temperature
+      - trigger: time_pattern
+        minutes: "/5"
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: >
+          {% set t = states('sensor.stove_room_average_temperature') %}
+          {{ t | is_number and 40 <= (t | float) <= 90 }}
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: harman_stove/report_temp/set
+          payload: "{{ states('sensor.stove_room_average_temperature') | float | round(1) }}"
+          retain: false

@@ -1,0 +1,64 @@
+name: Hardware report (other stove or sensor)
+description: Report results from a stove, sensor or bridge board not yet listed as tested.
+title: "[hardware] <stove model> / <sensor part>"
+labels: ["hardware-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing on other hardware. Reports like this are how the "Tested hardware" table grows.
+
+        **Privacy:** don't post your real PAN ID, the panel's "Sensor ID", EUI-64 addresses, network names or IP addresses. Replace them with the README placeholders (PAN `0x3456`, sensor EUI `0b:dd:54:ff:fe:12:34:56`, stove EUI `…:ab:cd:ef`) and recompute any checksums, or describe the values instead.
+  - type: input
+    id: stove
+    attributes:
+      label: Stove make and model
+      placeholder: e.g. Harman Absolute63
+    validations:
+      required: true
+  - type: input
+    id: sensor
+    attributes:
+      label: Sensor part numbers
+      description: Case label, board marking, radio module (see README "Tested hardware").
+      placeholder: e.g. 3-20-777556 Rev D / board 3-20-777553 REV D / MRF24J40MA
+    validations:
+      required: true
+  - type: input
+    id: controller
+    attributes:
+      label: Stove control board / firmware version (if shown)
+  - type: dropdown
+    id: tested
+    attributes:
+      label: What did you test?
+      multiple: true
+      options:
+        - Receive only (sniffer or HackRF capture)
+        - Bridge joined the stove (association)
+        - Stove ACKed bridge reports
+        - Stove panel showed the bridge's temperature
+        - Ran for 24 hours or more
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Results and differences from the README
+      description: Anything that did not match §1–§3 (channels, frame layout, timing, message types).
+    validations:
+      required: true
+  - type: textarea
+    id: frames
+    attributes:
+      label: Example frames (addresses replaced)
+      render: text
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmations
+      options:
+        - label: I removed or replaced my real addresses, Sensor ID, network names and IPs.
+          required: true
+        - label: I only received from, and transmitted to, equipment I own or am authorized to use.
+          required: true
