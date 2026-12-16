@@ -96,7 +96,7 @@ static void pub(const char *topic, const char *msg, bool retain)
     if (s_mqtt_up) esp_mqtt_client_publish(s_mqtt, topic, msg, 0, 1, retain);
 }
 
-#define DEV "\"dev\":{\"ids\":[\"harman_stove_bridge\"],\"name\":\"Harman Stove Bridge\",\"mdl\":\"XIAO ESP32-C5 802.15.4 bridge\",\"mf\":\"DIY\"}," \
+#define DEV "\"dev\":{\"ids\":[\"harman_stove_bridge\"],\"name\":\"Harman Stove Bridge\",\"mdl\":\"XIAO ESP32-C5 802.15.4 bridge\",\"mf\":\"DIY\",\"sw\":\"" FW_VERSION "\"}," \
             "\"avty_t\":\"" BASE "/status\",\"stat_t\":\"" BASE "/state\""
 
 static void discovery(void)
@@ -155,12 +155,14 @@ static void publish_state(void)
     if (g.clock_s >= 0) snprintf(clk, sizeof clk, "%02d:%02d", g.clock_s / 3600, (g.clock_s / 60) % 60);
     snprintf(m, sizeof m,
              "{\"enabled\":%s,\"set_f\":%.1f,\"sent_f\":%.2f,\"fallback\":%s,\"fallback_f\":%.1f,\"hold_min\":%d,"
-             "\"link\":\"%s\",\"channel\":%d,\"rssi\":%d,\"ack_pct\":%d,\"stove_clock\":\"%s\",\"reports\":%lu,\"acks\":%lu,\"host\":\"%s\",\"wifi_rssi\":%d,\"wifi_ch\":%d}",
+             "\"link\":\"%s\",\"channel\":%d,\"rssi\":%d,\"ack_pct\":%d,\"stove_clock\":\"%s\",\"reports\":%lu,\"acks\":%lu,\"host\":\"%s\",\"wifi_rssi\":%d,\"wifi_ch\":%d,\"fw\":\"" FW_VERSION "\"}",
              g.enabled ? "true" : "false", g.set_f, g.sent_f, g.fallback ? "true" : "false", g.fallback_f, g.hold_min,
              (const char *)g.link, g.channel, g.stove_rssi, g.sent ? 100 * g.acked / g.sent : 0, clk,
              (unsigned long)g.reports_total, (unsigned long)g.ack_total, s_host, wrssi, s_wifi_ch);
     pub(BASE "/state", m, true);
 }
+
+void net_publish_ota(const char *msg) { pub(BASE "/ota", msg, false); }
 
 static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -173,6 +175,7 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
         pub(BASE "/status", "online", true);
         discovery();
         g.state_dirty = true;
+        ota_mark_valid_if_pending();   /* a freshly updated image has proven it can reconnect */
         break;
     case MQTT_EVENT_DISCONNECTED:
         s_mqtt_up = false;
@@ -187,6 +190,14 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
     case MQTT_EVENT_DATA: {
         char topic[64], val[32];
         snprintf(topic, sizeof topic, "%.*s", e->topic_len, e->topic);
+        if (!strcmp(topic, BASE "/ota/set")) {   /* longer payload than the numeric commands */
+            char cmd[300];
+            snprintf(cmd, sizeof cmd, "%.*s", e->data_len, e->data);
+            printf("{\"ev\":\"cmd\",\"topic\":\"%s\"}\n", topic);
+            if (e->retain) printf("{\"ev\":\"ota\",\"state\":\"ignored retained update command\"}\n");
+            else ota_start(cmd);
+            break;
+        }
         snprintf(val, sizeof val, "%.*s", e->data_len, e->data);
         if (!strcmp(topic, BASE "/report_temp/set")) {
             float v = atof(val);
@@ -283,6 +294,7 @@ static void net_task(void *arg)
     bool fell_back = false;
     while (!s_wifi_up) {
         vTaskDelay(pdMS_TO_TICKS(500));
+        ota_check_rollback();
         if (!fell_back && esp_timer_get_time() - t0 > 40000000LL) {
             printf("{\"ev\":\"wifi\",\"state\":\"no 5 GHz connection, allowing 2.4 GHz\"}\n");
             esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO);
@@ -305,6 +317,7 @@ static void net_task(void *arg)
     int64_t last = 0, down_since = 0, last_kick = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(250));
+        ota_check_rollback();
         int64_t now = esp_timer_get_time();
         /* Watchdog: the MQTT client retries on its own, but if it stays down for 3 min restart
          * it, and every third attempt also drop and rejoin Wi-Fi. */

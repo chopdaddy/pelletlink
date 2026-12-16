@@ -2,6 +2,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define FW_VERSION "1.5"
+
 /* Shared state between the radio task, the network task and the serial console.
  * Written from several tasks; every field is a single word, read without locks. */
 typedef struct {
@@ -37,3 +39,8 @@ void net_save_uri(const char *uri);
 bool net_hostname_valid(const char *name);
 void net_save_hostname(const char *name);   /* "" = back to the default; applies at next restart */
 const char *net_hostname(void);
+void net_publish_ota(const char *msg);
+void ota_start(const char *cmd);              /* "<http-url> <sha256-hex>" */
+void ota_mark_valid_if_pending(void);
+void ota_check_rollback(void);
+const char *ota_running_slot(void);

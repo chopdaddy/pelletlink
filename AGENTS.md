@@ -12,7 +12,7 @@ pelletlink: unofficial 802.15.4 room-sensor bridge, Harman pellet stoves→Home 
 
 ## Commands
 - py tests: `uv run pytest` (testpaths=tests; 28 pass). CLI: `uv run harmanrf {decode HEX|sniff [--channel N]|analyze F.cs8|accept}`.
-- fw: `. ~/esp/esp-idf-v6.1.1/export.sh; cd firmware/{bridge,sniffer}; idf.py set-target esp32c5; idf.py build` (needs acceptance file). Test-build w/o touching user ack: `HOME=<tmp w/ .config/harmanrf/risk-acknowledged containing terms_version=1> IDF_TOOLS_PATH=~/.espressif idf.py build`. Flash: `idf.py -p /dev/ttyACM0 flash` (user approval; TX-capable).
+- fw: `. ~/esp/esp-idf-v6.1.1/export.sh; cd firmware/{bridge,sniffer}; idf.py set-target esp32c5; idf.py build` (needs acceptance file). Test-build w/o touching user ack: `HOME=<tmp w/ .config/harmanrf/risk-acknowledged containing terms_version=1> IDF_TOOLS_PATH=~/.espressif idf.py build`. Flash: `idf.py -p /dev/ttyACM0 flash` (user approval; TX-capable). OTA (fw>=1.5): `python3 tools/ota_push.py --mqtt mqtt://<broker>:1883 [--url http://<host>:8070/x.bin]` (user approval; same as flashing).
 - Serial: /dev/ttyACM0 (USB-Serial/JTAG), JSON lines out, line cmds in.
 
 ## Protocol (short)

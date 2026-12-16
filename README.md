@@ -557,7 +557,7 @@ The first build downloads the `espressif/mqtt` component. The board prints JSON
 lines, starting with
 
 ```json
-{"ev":"boot","fw":"harman_bridge 1.4","host":"pelletlink","fallback_f":80.0,"hold_min":30,"accepted":false}
+{"ev":"boot","fw":"harman_bridge 1.5","slot":"ota_0","host":"pelletlink","fallback_f":80.0,"hold_min":30,"accepted":false}
 {"ev":"error","msg":"terms not accepted on this board: run tools/bridge_setup.py; transmit disabled"}
 {"ev":"wifi","state":"not configured","hint":"run tools/bridge_setup.py"}
 ```
@@ -614,6 +614,45 @@ Over the same USB serial port, one command per line:
    - `link linked`
    - `report` events every 17 s with `"acked":true`
 4. The stove panel shows the reported temperature within about 20 s.
+
+### 8. Firmware updates over the network (OTA)
+
+From firmware 1.5 the bridge can be updated over Wi-Fi, so it doesn't have to
+come back to a computer. 1.5 changes the flash layout to two firmware slots
+(`firmware/bridge/partitions.csv`), so **the first 1.5 install must be over USB**
+(`idf.py -p /dev/ttyACM0 flash`). Settings, Wi-Fi, MQTT and the acceptance are
+kept: the settings partition doesn't move.
+
+After that, build as usual and run:
+
+```sh
+python3 tools/ota_push.py --mqtt mqtt://192.0.2.10:1883
+```
+
+It serves `build/harman_bridge.bin` from your computer over HTTP, publishes
+`"<url> <sha256>"` to `harman_stove/ota/set`, and prints the bridge's progress
+from `harman_stove/ota`. The bridge downloads into the spare slot, retrying
+stalls and up to 3 whole attempts, and installs the image only if its SHA-256
+matches. It then restarts into it.
+
+**Rollback:** the new firmware counts as good only once it has reconnected to
+MQTT, and the tool waits for that (`new firmware confirmed`). If it crashes
+first, or isn't on MQTT within 5 minutes, the bootloader goes back to the
+previous firmware on its own.
+
+**If the bridge can't reach your computer** (`cannot connect to URL`), your
+Wi-Fi probably isolates wireless clients from each other. Copy the `.bin` to a
+machine the bridge can reach, such as the MQTT broker host, serve it there with
+`python3 -m http.server 8070`, and add
+`--url http://<that-host>:8070/harman_bridge.bin`. The SHA-256 is still taken
+from your local build, so the files must be identical.
+
+**Security:** the update command is accepted from anyone who can publish to
+your MQTT broker, and the firmware doesn't require authentication or TLS. The
+SHA-256 check protects against corrupted downloads, not against someone on
+your network deliberately pushing their own image with its own hash. Keep the
+broker on a trusted network, or add broker authentication and ACLs. Retained
+update commands are ignored.
 
 ## 6. Home Assistant
 
@@ -696,7 +735,7 @@ uv run pytest
 ```
 firmware/bridge/       ESP-IDF sensor emulator + Wi-Fi/MQTT bridge (the application)
 firmware/sniffer/      ESP-IDF receive-only 802.15.4 sniffer
-tools/                 HackRF capture app, C5 sniffer viewer, bridge setup, accept_risks.py
+tools/                 HackRF capture app, C5 sniffer viewer, bridge setup, OTA push, accept_risks.py
 homeassistant/         Example Home Assistant package
 harmanrf/              Python RF analysis library
 tests/                 pytest suite
