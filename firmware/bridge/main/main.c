@@ -114,7 +114,7 @@ void app_main(void)
     usb_serial_jtag_vfs_use_driver();
     setvbuf(stdin, NULL, _IONBF, 0);
     net_load_settings();
-    printf("{\"ev\":\"boot\",\"fw\":\"harman_bridge 1.3\",\"host\":\"%s\",\"fallback_f\":%.1f,\"hold_min\":%d,\"accepted\":%s}\n",
+    printf("{\"ev\":\"boot\",\"fw\":\"harman_bridge 1.4\",\"host\":\"%s\",\"fallback_f\":%.1f,\"hold_min\":%d,\"accepted\":%s}\n",
            net_hostname(), g.fallback_f, g.hold_min, g.accepted ? "true" : "false");
     if (!g.accepted)
         printf("{\"ev\":\"error\",\"msg\":\"terms not accepted on this board: run tools/bridge_setup.py; transmit disabled\"}\n");

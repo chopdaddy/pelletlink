@@ -1,4 +1,5 @@
-/* Wi-Fi (5 GHz preferred, then 2.4 GHz) + MQTT with Home Assistant discovery. */
+/* Wi-Fi (5 GHz preferred, then 2.4 GHz) + MQTT with Home Assistant discovery.
+ * Logs what the boot scan saw and why Wi-Fi disconnects; restarts MQTT if it stays down. */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -18,7 +19,8 @@
 #define BASE "harman_stove"
 
 static esp_mqtt_client_handle_t s_mqtt;
-static volatile bool s_wifi_up, s_mqtt_up;
+static volatile bool s_wifi_up, s_mqtt_up, s_connect_ok;
+static volatile int s_wifi_ch;
 static char s_uri[96];
 static char s_host[33];   /* DHCP hostname; default CONFIG_LWIP_LOCAL_HOSTNAME */
 
@@ -134,6 +136,12 @@ static void discovery(void)
     snprintf(m, sizeof m, "{\"name\":\"Hostname\",\"uniq_id\":\"hsb_host\",\"val_tpl\":\"{{ value_json.host }}\","
              "\"ent_cat\":\"diagnostic\",\"ic\":\"mdi:lan\"," DEV "}");
     pub("homeassistant/sensor/harman_stove/host/config", m, true);
+    snprintf(m, sizeof m, "{\"name\":\"Wi-Fi signal\",\"uniq_id\":\"hsb_wrssi\",\"dev_cla\":\"signal_strength\",\"unit_of_meas\":\"dBm\","
+             "\"val_tpl\":\"{{ value_json.wifi_rssi }}\",\"ent_cat\":\"diagnostic\"," DEV "}");
+    pub("homeassistant/sensor/harman_stove/wrssi/config", m, true);
+    snprintf(m, sizeof m, "{\"name\":\"Wi-Fi channel\",\"uniq_id\":\"hsb_wch\",\"val_tpl\":\"{{ value_json.wifi_ch }}\","
+             "\"ent_cat\":\"diagnostic\",\"ic\":\"mdi:wifi\"," DEV "}");
+    pub("homeassistant/sensor/harman_stove/wch/config", m, true);
     snprintf(m, sizeof m, "{\"name\":\"Fallback active\",\"uniq_id\":\"hsb_fbact\",\"dev_cla\":\"problem\","
              "\"val_tpl\":\"{{ 'ON' if value_json.fallback else 'OFF' }}\"," DEV "}");
     pub("homeassistant/binary_sensor/harman_stove/fallback/config", m, true);
@@ -141,14 +149,16 @@ static void discovery(void)
 
 static void publish_state(void)
 {
-    char m[460], clk[12] = "unknown";
+    char m[500], clk[12] = "unknown";
+    int wrssi = 0;
+    if (s_wifi_up) esp_wifi_sta_get_rssi(&wrssi);
     if (g.clock_s >= 0) snprintf(clk, sizeof clk, "%02d:%02d", g.clock_s / 3600, (g.clock_s / 60) % 60);
     snprintf(m, sizeof m,
              "{\"enabled\":%s,\"set_f\":%.1f,\"sent_f\":%.2f,\"fallback\":%s,\"fallback_f\":%.1f,\"hold_min\":%d,"
-             "\"link\":\"%s\",\"channel\":%d,\"rssi\":%d,\"ack_pct\":%d,\"stove_clock\":\"%s\",\"reports\":%lu,\"acks\":%lu,\"host\":\"%s\"}",
+             "\"link\":\"%s\",\"channel\":%d,\"rssi\":%d,\"ack_pct\":%d,\"stove_clock\":\"%s\",\"reports\":%lu,\"acks\":%lu,\"host\":\"%s\",\"wifi_rssi\":%d,\"wifi_ch\":%d}",
              g.enabled ? "true" : "false", g.set_f, g.sent_f, g.fallback ? "true" : "false", g.fallback_f, g.hold_min,
              (const char *)g.link, g.channel, g.stove_rssi, g.sent ? 100 * g.acked / g.sent : 0, clk,
-             (unsigned long)g.reports_total, (unsigned long)g.ack_total, s_host);
+             (unsigned long)g.reports_total, (unsigned long)g.ack_total, s_host, wrssi, s_wifi_ch);
     pub(BASE "/state", m, true);
 }
 
@@ -167,6 +177,12 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
     case MQTT_EVENT_DISCONNECTED:
         s_mqtt_up = false;
         printf("{\"ev\":\"mqtt\",\"state\":\"disconnected\"}\n");
+        break;
+    case MQTT_EVENT_ERROR:
+        if (e->error_handle)
+            printf("{\"ev\":\"mqtt\",\"state\":\"error\",\"type\":%d,\"tls_err\":\"0x%x\",\"errno\":%d,\"refused\":%d}\n",
+                   e->error_handle->error_type, e->error_handle->esp_tls_last_esp_err,
+                   e->error_handle->esp_transport_sock_errno, e->error_handle->connect_return_code);
         break;
     case MQTT_EVENT_DATA: {
         char topic[64], val[32];
@@ -197,19 +213,28 @@ static void on_mqtt(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
+    static int last_reason = -1, repeats;
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
+        if (s_connect_ok) esp_wifi_connect();    /* held back until the boot scan is done */
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        wifi_event_sta_disconnected_t *d = data;
         s_wifi_up = false;
+        /* Log each new reason, then only every 20th repeat, so a failing connect doesn't flood the console. */
+        if (d->reason != last_reason || ++repeats % 20 == 0)
+            printf("{\"ev\":\"wifi\",\"state\":\"disconnected\",\"reason\":%d,\"rssi\":%d}\n", d->reason, d->rssi);
+        if (d->reason != last_reason) repeats = 0;
+        last_reason = d->reason;
         esp_wifi_connect();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *ev = data;
         s_wifi_up = true;
+        last_reason = -1;
         wifi_ap_record_t ap;
-        int ch = 0;
-        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ch = ap.primary;
-        printf("{\"ev\":\"wifi\",\"ip\":\"" IPSTR "\",\"host\":\"%s\",\"wifi_channel\":%d,\"band\":\"%s\"}\n",
-               IP2STR(&ev->ip_info.ip), s_host, ch, ch > 14 ? "5GHz" : "2.4GHz");
+        int ch = 0, rssi = 0;
+        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) { ch = ap.primary; rssi = ap.rssi; }
+        s_wifi_ch = ch;
+        printf("{\"ev\":\"wifi\",\"ip\":\"" IPSTR "\",\"host\":\"%s\",\"wifi_channel\":%d,\"band\":\"%s\",\"rssi\":%d}\n",
+               IP2STR(&ev->ip_info.ip), s_host, ch, ch > 14 ? "5GHz" : "2.4GHz", rssi);
     }
 }
 
@@ -238,8 +263,22 @@ static void net_task(void *arg)
     wc.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
     esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_set_config(WIFI_IF_STA, &wc);
-    esp_wifi_set_band_mode(WIFI_BAND_MODE_5G_ONLY);   /* keep Wi-Fi off the 2.4 GHz band if possible */
+    esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO);
     ESP_ERROR_CHECK(esp_wifi_start());
+    /* Boot scan: show where this SSID is visible, so a 2.4 GHz fallback can be explained. */
+    wifi_scan_config_t sc = {.ssid = (uint8_t *)ssid, .show_hidden = true};
+    if (esp_wifi_scan_start(&sc, true) == ESP_OK) {
+        uint16_t n = 12;
+        wifi_ap_record_t recs[12];
+        esp_wifi_scan_get_ap_records(&n, recs);
+        printf("{\"ev\":\"wifi_scan\",\"found\":%u}\n", n);
+        for (int i = 0; i < n; i++)
+            printf("{\"ev\":\"wifi_scan\",\"ch\":%d,\"band\":\"%s\",\"rssi\":%d}\n",
+                   recs[i].primary, recs[i].primary > 14 ? "5GHz" : "2.4GHz", recs[i].rssi);
+    }
+    esp_wifi_set_band_mode(WIFI_BAND_MODE_5G_ONLY);   /* keep Wi-Fi off the 2.4 GHz band if possible */
+    s_connect_ok = true;
+    esp_wifi_connect();
     int64_t t0 = esp_timer_get_time();
     bool fell_back = false;
     while (!s_wifi_up) {
@@ -263,10 +302,24 @@ static void net_task(void *arg)
     s_mqtt = esp_mqtt_client_init(&mc);
     esp_mqtt_client_register_event(s_mqtt, ESP_EVENT_ANY_ID, on_mqtt, NULL);
     esp_mqtt_client_start(s_mqtt);
-    int64_t last = 0;
+    int64_t last = 0, down_since = 0, last_kick = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(250));
         int64_t now = esp_timer_get_time();
+        /* Watchdog: the MQTT client retries on its own, but if it stays down for 3 min restart
+         * it, and every third attempt also drop and rejoin Wi-Fi. */
+        if (s_mqtt_up) down_since = last_kick = 0;
+        else if (!down_since) down_since = last_kick = now;
+        else if (now - last_kick > 180000000LL) {
+            static int kicks;
+            last_kick = now;
+            kicks++;
+            printf("{\"ev\":\"mqtt\",\"state\":\"down %lld s, restarting client%s\"}\n",
+                   (long long)((now - down_since) / 1000000), kicks % 3 == 0 ? " and Wi-Fi" : "");
+            esp_mqtt_client_stop(s_mqtt);
+            if (kicks % 3 == 0) esp_wifi_disconnect();   /* the disconnect handler reconnects */
+            esp_mqtt_client_start(s_mqtt);
+        }
         if (s_mqtt_up && (g.state_dirty || now - last > 60000000LL)) {
             g.state_dirty = false;
             last = now;

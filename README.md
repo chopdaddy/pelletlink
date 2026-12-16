@@ -430,11 +430,19 @@ asked again if the terms change. Until then:
 
 The firmware in `firmware/bridge/` replaces the sensor. It:
 
-- talks to the stove over 802.15.4;
+- talks to the stove over 802.15.4. While linked, its 802.15.4 receiver sleeps
+  between reports, as a battery sensor would, waking 30 ms before each report
+  and listening 50 ms after it for the stove's ACK and clock broadcast;
 - connects to Wi-Fi, preferring 5 GHz so Wi-Fi stays off the 2.4 GHz band the
-  stove uses, and falling back to 2.4 GHz after 40 s;
+  stove uses, and falling back to 2.4 GHz after 40 s. The C5 shares one 2.4 GHz
+  front end between Wi-Fi and 802.15.4; sleeping between reports is what keeps
+  2.4 GHz Wi-Fi and MQTT usable while the stove link is up;
+- logs a boot scan of the configured SSID (channel, band, signal for each
+  access point) and the reason code for every Wi-Fi disconnect, so a 2.4 GHz
+  fallback can be explained;
 - connects to an MQTT broker and announces itself to Home Assistant with MQTT
-  discovery.
+  discovery. If MQTT stays down for 3 minutes it restarts the MQTT client, and
+  every third time also reconnects Wi-Fi.
 
 It has been tested only on the **Seeed Studio XIAO ESP32-C5**
 (ESP32-C5HR8, chip revision v1.2) with **ESP-IDF v6.1.1**. The ESP32-C6 has the
@@ -549,7 +557,7 @@ The first build downloads the `espressif/mqtt` component. The board prints JSON
 lines, starting with
 
 ```json
-{"ev":"boot","fw":"harman_bridge 1.3","host":"pelletlink","fallback_f":80.0,"hold_min":30,"accepted":false}
+{"ev":"boot","fw":"harman_bridge 1.4","host":"pelletlink","fallback_f":80.0,"hold_min":30,"accepted":false}
 {"ev":"error","msg":"terms not accepted on this board: run tools/bridge_setup.py; transmit disabled"}
 {"ev":"wifi","state":"not configured","hint":"run tools/bridge_setup.py"}
 ```
@@ -619,7 +627,7 @@ with these entities:
 | Hold time | number, min (config) | `harman_stove/hold_min/set` |
 | Transmit | switch | `harman_stove/enable/set` |
 | Temperature sent, Link, Fallback active | sensors | — |
-| Channel, Stove signal, ACK rate, Stove clock, Hostname | diagnostic sensors | — |
+| Channel, Stove signal, ACK rate, Stove clock, Hostname, Wi-Fi signal, Wi-Fi channel | diagnostic sensors | — |
 
 State is published as JSON on `harman_stove/state`. Availability uses
 `harman_stove/status` (`online`, or `offline` via the last will).

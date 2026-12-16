@@ -2,6 +2,8 @@
  * 802.15.4 side: emulate the Harman wireless room sensor (short 0x0081, PAN from stove_ids.h).
  *   scan (beacon requests, ch 11..26) -> association -> report every 17.19 s
  *   echoing the stove's clock; rescan after 4 un-ACKed reports.
+ * While linked, the radio sleeps between reports (like the battery sensor it replaces)
+ * so the shared 2.4 GHz front end is free for Wi-Fi most of the time.
  * Transmits only while g.enabled is true.
  */
 #include <stdio.h>
@@ -22,6 +24,8 @@
 #endif
 
 #define REPORT_US   17190000LL
+#define WAKE_US     30000LL      /* wake the receiver this long before each report */
+#define LISTEN_MS   50           /* stay awake after a report for the ACK and the clock broadcast */
 #define TXPOWER_DBM 20
 
 static const uint8_t PAN[2] = {STOVE_PAN_ID & 0xff, STOVE_PAN_ID >> 8};
@@ -259,8 +263,13 @@ static void report_loop(int ch)
     int hi = 0, nh = 0, fails = 0;
     int64_t next = esp_timer_get_time();
     while (g.enabled) {
-        drain(20);
-        if (esp_timer_get_time() < next) continue;
+        int64_t wait = next - WAKE_US - esp_timer_get_time();
+        if (wait > 0) {                 /* asleep: nothing to hear, check g.enabled every 100 ms */
+            vTaskDelay(pdMS_TO_TICKS(wait > 100000 ? 100 : (wait / 1000 + 1)));
+            continue;
+        }
+        esp_ieee802154_receive();       /* wake up */
+        drain((int)((next - esp_timer_get_time()) / 1000));
         next += REPORT_US;
         bool fb;
         float tf = bridge_effective_temp(&fb);
@@ -268,7 +277,8 @@ static void report_loop(int ch)
         int n = build_report(f, tf);
         bool acked = false;
         int r = send(f, n, true, &acked);
-        drain(30);   /* the stove's clock broadcast follows within a few ms */
+        drain(LISTEN_MS);   /* the stove's clock broadcast follows within a few ms */
+        esp_ieee802154_sleep();
         hist[hi] = acked; hi = (hi + 1) % 20; if (nh < 20) nh++;
         int a = 0;
         for (int i = 0; i < nh; i++) a += hist[i];
@@ -279,8 +289,9 @@ static void report_loop(int ch)
         fails = acked ? 0 : fails + 1;
         printf("{\"ev\":\"report\",\"ch\":%d,\"temp_f\":%.2f,\"fallback\":%s,\"result\":%d,\"acked\":%s}\n",
                ch, tf, fb ? "true" : "false", r, acked ? "true" : "false");
-        if (fails >= 4) return;
+        if (fails >= 4) { esp_ieee802154_receive(); return; }
     }
+    esp_ieee802154_receive();
 }
 
 static void radio_task(void *arg)
