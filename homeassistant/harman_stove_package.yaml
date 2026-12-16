@@ -1,12 +1,33 @@
 # Harman stove bridge: report the average of several room temperature sensors
 # to the stove via the XIAO ESP32-C5 bridge (MQTT harman_stove/report_temp/set).
 #
+# Override: turn on "Stove temperature override" to report "Stove override
+# temperature" instead of the average. The stove still heats to its own setpoint,
+# so an override below the setpoint makes it heat and one above makes it idle.
+# Turn the override off to go back to the average.
+#
 # EXAMPLE: replace the entity IDs under "entities:" with your own temperature sensors.
 #
 # Install: copy to /config/harman_stove/package.yaml and add under
 #   homeassistant: packages:
 #     harman_stove: !include harman_stove/package.yaml
 # then restart Home Assistant (the group sensor needs a restart; automations alone could reload).
+
+input_boolean:
+  harman_stove_override:
+    name: Stove temperature override
+    icon: mdi:thermometer-alert
+
+input_number:
+  harman_stove_override_temperature:
+    name: Stove override temperature
+    icon: mdi:thermometer
+    min: 40
+    max: 90
+    step: 0.5
+    initial: 75
+    unit_of_measurement: "°F"
+    mode: box
 
 sensor:
   - platform: group
@@ -26,29 +47,37 @@ sensor:
 
 automation:
   - id: harman_stove_send_average_temperature
-    alias: Harman stove - send average room temperature
+    alias: Harman stove - send room temperature
     description: >
-      Publishes the average room temperature to the stove bridge on
-      every change and at least every 5 minutes, so the bridge never treats the value
-      as stale (it falls back to its fallback temperature after the hold time, 30 min).
-      Publishes nothing if every sensor is unavailable.
+      Publishes the room temperature to the stove bridge on every change and at
+      least every 5 minutes, so the bridge never treats the value as stale (it
+      falls back to its fallback temperature after the hold time, 30 min).
+      Sends the override temperature while the override is on, otherwise the
+      average of the room sensors. Publishes nothing if the value is unavailable
+      or outside 40-90 °F.
     mode: queued
     max: 3
     triggers:
       - trigger: state
-        entity_id: sensor.stove_room_average_temperature
+        entity_id:
+          - sensor.stove_room_average_temperature
+          - input_boolean.harman_stove_override
+          - input_number.harman_stove_override_temperature
       - trigger: time_pattern
         minutes: "/5"
       - trigger: homeassistant
         event: start
+    variables:
+      temperature: >-
+        {{ states('input_number.harman_stove_override_temperature')
+           if is_state('input_boolean.harman_stove_override', 'on')
+           else states('sensor.stove_room_average_temperature') }}
     conditions:
       - condition: template
-        value_template: >
-          {% set t = states('sensor.stove_room_average_temperature') %}
-          {{ t | is_number and 40 <= (t | float) <= 90 }}
+        value_template: "{{ temperature | is_number and 40 <= (temperature | float) <= 90 }}"
     actions:
       - action: mqtt.publish
         data:
           topic: harman_stove/report_temp/set
-          payload: "{{ states('sensor.stove_room_average_temperature') | float | round(1) }}"
+          payload: "{{ temperature | float | round(1) }}"
           retain: false

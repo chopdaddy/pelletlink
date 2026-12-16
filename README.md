@@ -624,6 +624,16 @@ minutes and on every change. Replace the entity IDs with your own, then
 include it under `homeassistant: packages:`. The automation must refresh the
 value more often than the hold time, or the bridge switches to the fallback.
 
+The package also adds an override: a **Stove temperature override** switch and a
+**Stove override temperature** number (40–90 °F, default 75). While the switch is on, the
+automation sends the override value instead of the average, refreshing it the
+same way. The stove still heats to its own setpoint, so an override below the
+setpoint makes it heat and one above makes it idle. Turn the switch off to go
+back to the average. An override that is left on stays on, including across
+restarts, until it is turned off. The override temperature returns to 75 °F
+whenever Home Assistant restarts; change `initial:` in the package to use a
+different default.
+
 ## 7. Capture and analysis tools
 
 You don't need these to run the bridge. They are how the protocol was found.

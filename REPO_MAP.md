@@ -14,7 +14,7 @@ File→purpose map for agents. Rules/commands/protocol: AGENTS.md. Keep in sync 
 - firmware/sniffer/main/main.c: RX-only promiscuous sniffer, auto-ACK off, hunts PAN from stove_ids(.example).h; cmds c<N>, h.
 - firmware/bridge/main/: main.c (console: accept,on,x,t<F>,fb<F>,hold<min>,wifi\t..,mqtt\t..; bridge_effective_temp), radio.c (802.15.4 scan/assoc/report, TX gates), net.c (WiFi 5G-pref→AUTO@40s, MQTT+HA discovery, NVS settings), bridge.h (shared state g), stove_ids.example.h, idf_component.yml (espressif/mqtt).
 - firmware/*/sdkconfig.defaults: esp32c5, IEEE802154, coex, USB-JTAG console. dependencies.lock committed.
-- homeassistant/harman_stove_package.yaml: example avg-temp sensor + automation → harman_stove/report_temp/set (example entity ids).
+- homeassistant/harman_stove_package.yaml: example avg-temp sensor + override (input_boolean.harman_stove_override, input_number.harman_stove_override_temperature) + automation → harman_stove/report_temp/set (example entity ids).
 - tests/: test_capture_tool (decode/hunt/gain/clock), test_cli_acceptance (payload, CLI, gate), test_ieee802154, test_roundtrip/test_correlate (legacy toolkit).
 - .github/ISSUE_TEMPLATE/: issue forms: hardware_report.yml (other stoves/sensors, label hardware-report), bug_report.yml; blank issues off. Both demand placeholder IDs.
 - MQTT: harman_stove/{report_temp,fallback_f,hold_min,enable}/set, /state (JSON), /status (LWT); discovery homeassistant/<comp>/harman_stove/*.
