@@ -631,6 +631,12 @@ minutes and on every change. Replace the entity IDs with your own, then
 include it under `homeassistant: packages:`. The automation must refresh the
 value more often than the hold time, or the bridge switches to the fallback.
 
+The package also adds an **Online** connectivity sensor on the bridge device
+(`binary_sensor.harman_stove_bridge_online`). It reads `harman_stove/status`
+directly, so it shows Disconnected, rather than going unavailable like the
+bridge's own entities, when the bridge drops off Wi-Fi or MQTT. Use it for
+notifications.
+
 The package also adds an override: a **Stove temperature override** switch and a
 **Stove override temperature** number (40–90 °F, default 75). While the switch is on, the
 automation sends the override value instead of the average, refreshing it the

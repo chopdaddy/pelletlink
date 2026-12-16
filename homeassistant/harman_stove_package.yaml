@@ -13,6 +13,21 @@
 #     harman_stove: !include harman_stove/package.yaml
 # then restart Home Assistant (the group sensor needs a restart; automations alone could reload).
 
+# Connectivity of the bridge itself (Wi-Fi + MQTT). The bridge publishes "online"
+# when it connects; the broker publishes its retained last will, "offline", when it
+# drops off. No availability topic: this sensor must stay usable when the bridge is not.
+mqtt:
+  - binary_sensor:
+      - name: Online
+        unique_id: harman_stove_bridge_online
+        state_topic: harman_stove/status
+        payload_on: online
+        payload_off: offline
+        device_class: connectivity
+        device:
+          identifiers:
+            - harman_stove_bridge
+
 input_boolean:
   harman_stove_override:
     name: Stove temperature override
