@@ -34,3 +34,6 @@ void net_save_settings(void);
 void net_save_accepted(void);
 void net_save_wifi(const char *ssid, const char *pass);
 void net_save_uri(const char *uri);
+bool net_hostname_valid(const char *name);
+void net_save_hostname(const char *name);   /* "" = back to the default; applies at next restart */
+const char *net_hostname(void);

@@ -9,6 +9,9 @@
  * USB serial console (one command per line):
  *   wifi<TAB>ssid<TAB>password   store Wi-Fi credentials and restart
  *   mqtt<TAB>uri                 store broker URI, e.g. mqtt://192.0.2.10:1883 (required)
+ *   host<TAB>name                store the network hostname (default "pelletlink"; empty
+ *                                restores the default). Applies at the next restart.
+ *   restart                      restart the board
  *   accept                       record that the owner accepted the risk and authorization
  *                                terms (sent by tools/bridge_setup.py; saved in flash).
  *                                The bridge never transmits until this has been received.
@@ -28,6 +31,7 @@
 #include "nvs_flash.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
+#include "sdkconfig.h"
 #include "bridge.h"
 
 bridge_t g = {
@@ -65,6 +69,19 @@ static void console_task(void *arg)
             fflush(stdout);
             vTaskDelay(pdMS_TO_TICKS(300));
             esp_restart();
+        } else if (!strncmp(line, "host\t", 5)) {
+            const char *h = line + 5;
+            if (!h[0] || net_hostname_valid(h)) {
+                net_save_hostname(h);
+                printf("{\"ev\":\"saved\",\"what\":\"host\",\"host\":\"%s\",\"note\":\"applies after restart\"}\n",
+                       h[0] ? h : CONFIG_LWIP_LOCAL_HOSTNAME);
+            } else {
+                printf("{\"ev\":\"error\",\"msg\":\"hostname: 1-32 letters, digits or hyphens, no leading/trailing hyphen\"}\n");
+            }
+        } else if (!strcmp(line, "restart")) {
+            fflush(stdout);
+            vTaskDelay(pdMS_TO_TICKS(300));
+            esp_restart();
         } else if (!strcmp(line, "accept")) {
             g.accepted = true;
             net_save_accepted();
@@ -97,8 +114,8 @@ void app_main(void)
     usb_serial_jtag_vfs_use_driver();
     setvbuf(stdin, NULL, _IONBF, 0);
     net_load_settings();
-    printf("{\"ev\":\"boot\",\"fw\":\"harman_bridge 1.2\",\"fallback_f\":%.1f,\"hold_min\":%d,\"accepted\":%s}\n",
-           g.fallback_f, g.hold_min, g.accepted ? "true" : "false");
+    printf("{\"ev\":\"boot\",\"fw\":\"harman_bridge 1.3\",\"host\":\"%s\",\"fallback_f\":%.1f,\"hold_min\":%d,\"accepted\":%s}\n",
+           net_hostname(), g.fallback_f, g.hold_min, g.accepted ? "true" : "false");
     if (!g.accepted)
         printf("{\"ev\":\"error\",\"msg\":\"terms not accepted on this board: run tools/bridge_setup.py; transmit disabled\"}\n");
     xTaskCreate(console_task, "console", 4096, NULL, 3, NULL);

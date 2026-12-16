@@ -12,6 +12,7 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "mqtt_client.h"
+#include "sdkconfig.h"
 #include "bridge.h"
 
 #define BASE "harman_stove"
@@ -19,6 +20,7 @@
 static esp_mqtt_client_handle_t s_mqtt;
 static volatile bool s_wifi_up, s_mqtt_up;
 static char s_uri[96];
+static char s_host[33];   /* DHCP hostname; default CONFIG_LWIP_LOCAL_HOSTNAME */
 
 /* ---------------------------------------------------------------- NVS */
 
@@ -63,7 +65,24 @@ void net_load_settings(void)
     if (v[0]) { float f = atof(v); if (f >= 40 && f <= 90) g.fallback_f = f; }
     nvs_str("hold", v, sizeof v, NULL);
     if (v[0]) { int m = atoi(v); if (m >= 5 && m <= 240) g.hold_min = m; }
+    nvs_str("host", s_host, sizeof s_host, CONFIG_LWIP_LOCAL_HOSTNAME);
+    if (!net_hostname_valid(s_host)) snprintf(s_host, sizeof s_host, "%s", CONFIG_LWIP_LOCAL_HOSTNAME);
 }
+
+/* One DNS label: 1-32 letters, digits or hyphens, not starting or ending with a hyphen. */
+bool net_hostname_valid(const char *n)
+{
+    size_t l = strlen(n);
+    if (l < 1 || l > 32 || n[0] == '-' || n[l - 1] == '-') return false;
+    for (size_t i = 0; i < l; i++) {
+        char c = n[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-')) return false;
+    }
+    return true;
+}
+
+void net_save_hostname(const char *name) { nvs_put("host", name); }
+const char *net_hostname(void) { return s_host; }
 
 void net_save_wifi(const char *ssid, const char *pass) { nvs_put("ssid", ssid); nvs_put("pass", pass); }
 void net_save_uri(const char *uri) { nvs_put("uri", uri); }
@@ -112,6 +131,9 @@ static void discovery(void)
     snprintf(m, sizeof m, "{\"name\":\"Stove clock\",\"uniq_id\":\"hsb_clock\",\"val_tpl\":\"{{ value_json.stove_clock }}\","
              "\"ent_cat\":\"diagnostic\",\"ic\":\"mdi:clock-outline\"," DEV "}");
     pub("homeassistant/sensor/harman_stove/clock/config", m, true);
+    snprintf(m, sizeof m, "{\"name\":\"Hostname\",\"uniq_id\":\"hsb_host\",\"val_tpl\":\"{{ value_json.host }}\","
+             "\"ent_cat\":\"diagnostic\",\"ic\":\"mdi:lan\"," DEV "}");
+    pub("homeassistant/sensor/harman_stove/host/config", m, true);
     snprintf(m, sizeof m, "{\"name\":\"Fallback active\",\"uniq_id\":\"hsb_fbact\",\"dev_cla\":\"problem\","
              "\"val_tpl\":\"{{ 'ON' if value_json.fallback else 'OFF' }}\"," DEV "}");
     pub("homeassistant/binary_sensor/harman_stove/fallback/config", m, true);
@@ -119,14 +141,14 @@ static void discovery(void)
 
 static void publish_state(void)
 {
-    char m[400], clk[12] = "unknown";
+    char m[460], clk[12] = "unknown";
     if (g.clock_s >= 0) snprintf(clk, sizeof clk, "%02d:%02d", g.clock_s / 3600, (g.clock_s / 60) % 60);
     snprintf(m, sizeof m,
              "{\"enabled\":%s,\"set_f\":%.1f,\"sent_f\":%.2f,\"fallback\":%s,\"fallback_f\":%.1f,\"hold_min\":%d,"
-             "\"link\":\"%s\",\"channel\":%d,\"rssi\":%d,\"ack_pct\":%d,\"stove_clock\":\"%s\",\"reports\":%lu,\"acks\":%lu}",
+             "\"link\":\"%s\",\"channel\":%d,\"rssi\":%d,\"ack_pct\":%d,\"stove_clock\":\"%s\",\"reports\":%lu,\"acks\":%lu,\"host\":\"%s\"}",
              g.enabled ? "true" : "false", g.set_f, g.sent_f, g.fallback ? "true" : "false", g.fallback_f, g.hold_min,
              (const char *)g.link, g.channel, g.stove_rssi, g.sent ? 100 * g.acked / g.sent : 0, clk,
-             (unsigned long)g.reports_total, (unsigned long)g.ack_total);
+             (unsigned long)g.reports_total, (unsigned long)g.ack_total, s_host);
     pub(BASE "/state", m, true);
 }
 
@@ -186,8 +208,8 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
         wifi_ap_record_t ap;
         int ch = 0;
         if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ch = ap.primary;
-        printf("{\"ev\":\"wifi\",\"ip\":\"" IPSTR "\",\"wifi_channel\":%d,\"band\":\"%s\"}\n",
-               IP2STR(&ev->ip_info.ip), ch, ch > 14 ? "5GHz" : "2.4GHz");
+        printf("{\"ev\":\"wifi\",\"ip\":\"" IPSTR "\",\"host\":\"%s\",\"wifi_channel\":%d,\"band\":\"%s\"}\n",
+               IP2STR(&ev->ip_info.ip), s_host, ch, ch > 14 ? "5GHz" : "2.4GHz");
     }
 }
 
@@ -203,7 +225,8 @@ static void net_task(void *arg)
     }
     esp_netif_init();
     esp_event_loop_create_default();
-    esp_netif_create_default_wifi_sta();
+    esp_netif_t *sta = esp_netif_create_default_wifi_sta();
+    esp_netif_set_hostname(sta, s_host);   /* sent in DHCP requests */
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
     esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL);

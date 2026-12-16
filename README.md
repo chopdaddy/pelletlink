@@ -549,7 +549,7 @@ The first build downloads the `espressif/mqtt` component. The board prints JSON
 lines, starting with
 
 ```json
-{"ev":"boot","fw":"harman_bridge 1.2","fallback_f":80.0,"hold_min":30,"accepted":false}
+{"ev":"boot","fw":"harman_bridge 1.3","host":"pelletlink","fallback_f":80.0,"hold_min":30,"accepted":false}
 {"ev":"error","msg":"terms not accepted on this board: run tools/bridge_setup.py; transmit disabled"}
 {"ev":"wifi","state":"not configured","hint":"run tools/bridge_setup.py"}
 ```
@@ -573,6 +573,11 @@ default, and the bridge does not connect to MQTT until one is set. The board
 restarts and the script waits until it reports `mqtt connected`. The broker must allow the bridge's connection: this firmware
 does not do MQTT authentication or TLS.
 
+The bridge announces itself on the network as `pelletlink`, so it shows up
+under that name in your router's client list. To use another name, add
+`--hostname <name>` (letters, digits and hyphens, up to 32 characters), or
+use the `host` console command below.
+
 ### 6. Console commands
 
 Over the same USB serial port, one command per line:
@@ -586,6 +591,8 @@ Over the same USB serial port, one command per line:
 | `hold45` | Hold time 45 min (5–240, saved) |
 | `wifi<TAB>ssid<TAB>pass` | Store Wi-Fi and restart (what `bridge_setup.py` sends) |
 | `mqtt<TAB>uri` | Store the broker URI and restart |
+| `host<TAB>name` | Store the network hostname (default `pelletlink`; empty restores the default). Applies after a restart |
+| `restart` | Restart the board |
 
 ### 7. First transmission
 
@@ -612,7 +619,7 @@ with these entities:
 | Hold time | number, min (config) | `harman_stove/hold_min/set` |
 | Transmit | switch | `harman_stove/enable/set` |
 | Temperature sent, Link, Fallback active | sensors | — |
-| Channel, Stove signal, ACK rate, Stove clock | diagnostic sensors | — |
+| Channel, Stove signal, ACK rate, Stove clock, Hostname | diagnostic sensors | — |
 
 State is published as JSON on `harman_stove/state`. Availability uses
 `harman_stove/status` (`online`, or `offline` via the last will).

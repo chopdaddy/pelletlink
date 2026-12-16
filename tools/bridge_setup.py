@@ -6,6 +6,7 @@ The password is read with getpass and written only to the board's flash (NVS).
     python3 tools/bridge_setup.py [--port /dev/ttyACM0] [--ssid MyNetwork] --mqtt mqtt://192.0.2.10:1883
 """
 import argparse
+import re
 import getpass
 import os
 import select
@@ -34,7 +35,10 @@ def main():
     ap.add_argument("--port", default="/dev/ttyACM0")
     ap.add_argument("--ssid")
     ap.add_argument("--mqtt", help="broker URI, e.g. mqtt://192.0.2.10:1883 (needed on first setup)")
+    ap.add_argument("--hostname", help='network hostname (default "pelletlink"); letters, digits, hyphens, max 32')
     a = ap.parse_args()
+    if a.hostname is not None and not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,30}[A-Za-z0-9])?", a.hostname):
+        ap.error("--hostname: 1-32 letters, digits or hyphens, not starting or ending with a hyphen")
     # Always ask again here: this prepares a board that can transmit to the stove.
     load_acceptance().require("configure the bridge, which can transmit to and control a pellet stove",
                               force=True)
@@ -43,6 +47,9 @@ def main():
     # Record the acceptance on the board too; the firmware refuses to transmit without it.
     os.write(fd, b"accept\n")
     time.sleep(0.5)
+    if a.hostname:
+        os.write(fd, f"host\t{a.hostname}\n".encode())   # applied by the restart after the Wi-Fi step
+        time.sleep(0.5)
     if a.mqtt:
         os.write(fd, f"mqtt\t{a.mqtt}\n".encode())
         time.sleep(3)
